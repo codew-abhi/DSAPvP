@@ -1,8 +1,11 @@
 import { useState, useEffect } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate, useLocation, Link } from "react-router-dom";
+import { AlertTriangle, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { API_BASE_URL } from "../lib/config";
 import { connectSocket } from "../lib/socket";
+
+const ARENA_CODE_REGEX = /^ARENA-[A-Z0-9]{4,6}$/;
 
 function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -108,8 +111,10 @@ function Navbar() {
   );
 }
 
-function HeroSection() {
+function HeroSection({ onNotify }: { onNotify: (message: string) => void }) {
+  const { user } = useAuth();
   const [code, setCode] = useState("");
+  const [codeError, setCodeError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"join" | "create">("join");
   const navigate = useNavigate();
   const [arenaCode] = useState(
@@ -147,12 +152,29 @@ function HeroSection() {
   }, []);
 
   const handleJoin = () => {
-    if (code) {
-      navigate("/arena/" + code);
+    if (!user) {
+      onNotify("Sign in to go to arena page");
+      return;
     }
+
+    const trimmedCode = code.trim().toUpperCase();
+    if (!trimmedCode || trimmedCode === "ARENA-" || !ARENA_CODE_REGEX.test(trimmedCode)) {
+      const msg = "Please enter a valid arena code (e.g. ARENA-7X4K)";
+      setCodeError(msg);
+      onNotify(msg);
+      return;
+    }
+
+    setCodeError(null);
+    navigate("/arena/" + trimmedCode);
   };
 
   const handleCreate = () => {
+    if (!user) {
+      onNotify("Sign in to go to arena page");
+      return;
+    }
+
     navigate("/arena/" + arenaCode);
   };
 
@@ -238,15 +260,34 @@ function HeroSection() {
                 <input
                   type="text"
                   value={code}
-                  onChange={(e) => setCode(e.target.value.toUpperCase())}
+                  onChange={(e) => {
+                    setCode(e.target.value.toUpperCase());
+                    if (codeError) setCodeError(null);
+                  }}
                   onClick={() => {
-                    setCode("ARENA-")
+                    if (!code) {
+                      setCode("ARENA-");
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      handleJoin();
+                    }
                   }}
                   placeholder="e.g. ARENA-7X4K"
                   maxLength={12}
-                  className="w-full bg-[#080c10] border border-[#1a2535] rounded-lg px-4 py-3 text-[#e8edf2] placeholder-[#2d3f52] focus:outline-none focus:border-[#00ff8855] focus:ring-1 focus:ring-[#00ff8833] transition-all duration-200 text-base"
+                  className={`w-full bg-[#080c10] border rounded-lg px-4 py-3 text-[#e8edf2] placeholder-[#2d3f52] focus:outline-none focus:ring-1 transition-all duration-200 text-base ${
+                    codeError
+                      ? "border-[#ff4757]/70 focus:border-[#ff4757] focus:ring-[#ff475733]"
+                      : "border-[#1a2535] focus:border-[#00ff8855] focus:ring-[#00ff8833]"
+                  }`}
                   style={{ fontFamily: "var(--font-mono)" }}
                 />
+                {codeError && (
+                  <p className="mt-2 text-xs text-[#ff4757]" style={{ fontFamily: "var(--font-mono)" }}>
+                    {codeError}
+                  </p>
+                )}
               </div>
               <button
                 onClick={handleJoin}
@@ -414,10 +455,46 @@ function Footer() {
 }
 
 export default function Landing() {
+  const [notification, setNotification] = useState<string | null>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const state = location.state as { notification?: string } | null;
+    if (state?.notification) {
+      setNotification(state.notification);
+      navigate(location.pathname, { replace: true, state: {} });
+    }
+  }, [location, navigate]);
+
+  useEffect(() => {
+    if (!notification) return;
+    const timer = setTimeout(() => setNotification(null), 4000);
+    return () => clearTimeout(timer);
+  }, [notification]);
+
   return (
     <div className="min-h-full bg-[#080c10]">
       <Navbar />
-      <HeroSection />
+      {notification && (
+        <div
+          role="alert"
+          className="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-3 rounded-lg border border-[#ff4757]/50 bg-[#0d1520]/95 text-[#e8edf2] shadow-lg shadow-black/40 backdrop-blur-md max-w-md w-[calc(100%-2rem)]"
+        >
+          <AlertTriangle size={18} className="text-[#ff4757] shrink-0" />
+          <span className="text-sm flex-1" style={{ fontFamily: "var(--font-body)" }}>
+            {notification}
+          </span>
+          <button
+            onClick={() => setNotification(null)}
+            aria-label="Dismiss notification"
+            className="text-[#6b8299] hover:text-[#e8edf2] transition-colors shrink-0"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+      <HeroSection onNotify={setNotification} />
       <FeaturesSection />
       <Footer />
     </div>
